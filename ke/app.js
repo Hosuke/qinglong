@@ -74,17 +74,27 @@ function overview() {
 /* ── 一堂之行持 ── */
 const runKey = (prog, time) => `run:${prog}:${time}`;
 
+// 釋義：句義常顯，逐詞與詞根摺疊
+function gloss(g) {
+  if (!g) return '';
+  const words = Array.isArray(g.words) ? g.words : [];
+  return `${g.mean ? `<p class="mean">${esc(g.mean)}</p>` : ''}${g.todo ? `<p class="missing">${esc(g.todo)}</p>` : ''}${words.length
+    ? `<details class="roots"><summary>逐詞・詞根</summary><dl>${words.map(([w, r, z]) => `<dt lang="sa-Latn">${esc(w)}</dt><dd>${r ? `<span class="rt">${esc(r)}</span>` : ''}${esc(z)}</dd>`).join('')}</dl></details>` : ''}`;
+}
+
 function mantraBlock(ref) {
-  const m = TX[ref];
+  const g = KE.mantras?.[ref]; // 釋義庫；正行新增之眞言亦只載於此
+  const m = TX[ref] || (g && { kind: 'mantra', ...g });
   if (!m) return '';
   if (m.missing) return `<p class="missing">${esc(m.title || ref)}：${esc(m.missing)}</p>`;
   if (m.kind === 'mantra') {
-    const inner = `<div class="sd" lang="sa-Sidd">${esc(sd(m.iast))}</div>
-      <div class="ia" lang="sa-Latn">${esc(m.iast)}</div>${m.zh ? `<div class="zh">${esc(m.zh)}</div>` : ''}`;
+    const iast = m.iast || '';
+    const inner = `${iast ? `<div class="sd" lang="sa-Sidd">${esc(sd(iast))}</div>
+      <div class="ia" lang="sa-Latn">${esc(iast)}</div>` : ''}${m.zh ? `<div class="zh">${esc(m.zh)}</div>` : ''}`;
     // 長咒（如尊勝）摺疊，免一堂之頁過長
-    const long = m.iast.length > 200;
+    const long = iast.length > 200;
     return `<div class="mantra"><span class="mn">${esc(m.title || '')}</span>${m.audio ? `<button class="play" data-src="${esc(m.audio)}">▶ 聆</button>` : ''}
-      ${long ? `<details><summary>展開咒文</summary>${inner}</details>` : inner}</div>`;
+      ${long ? `<details><summary>展開咒文</summary>${inner}</details>` : inner}${gloss(g)}</div>`;
   }
   return `<a class="textlink" href="#/text/${esc(ref)}">讀《${esc(m.title || ref)}》全文 →</a>`;
 }
@@ -92,7 +102,7 @@ function mantraBlock(ref) {
 function counterBlock(key, targets, refs, state) {
   return targets.map(num).map((n, i) => {
     const k = `${key}:${i}`; const c = state.counts?.[k] ?? 0;
-    const label = refs && refs.length > 1 ? `${esc(TX[refs[i]]?.title || '')} ` : '';
+    const label = refs && refs.length > 1 ? `${esc(TX[refs[i]]?.title || KE.mantras?.[refs[i]]?.title || '')} ` : '';
     return `<div class="counter" data-k="${esc(k)}" data-n="${n}">
       <button class="big" type="button">一遍</button>
       <span class="num">${label}<span class="c">${num(c)}</span><small> / ${n}</small></span>
@@ -116,9 +126,10 @@ function run(progId, time) {
   const real = steps.filter((s) => s.kind !== 'rubric').length;
   const html = steps.map((s, i) => {
     const done = state.checked.includes(i);
-    const refs = s.ref || [];
+    const refs = [...(s.ref || []), ...(s.m || [])];
     const body = [
       ...refs.map(mantraBlock),
+      s.view ? `<p class="view">${esc(s.view)}</p>` : '', // 觀想、偈頌，照底本
       // 無所指而有多數者為「擇一」（如禮拜 108 或 21 遍）
       s.n ? (refs.length || s.n.length === 1
         ? counterBlock(`${key}:${i}`, s.n, refs, state)

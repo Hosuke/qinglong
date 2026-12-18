@@ -79,6 +79,14 @@ h2{font-size:1.15rem;letter-spacing:.12em;margin:1.8rem 0 .7rem}
 .mantra .sd{font:1.7rem/1.6 var(--f-sd);overflow-wrap:anywhere}
 .mantra .ia{font:italic 500 1.08rem/1.5 var(--f-la);color:var(--indigo);overflow-wrap:anywhere}
 .mantra .zh{font-size:.9rem;color:var(--ink-3)}
+.mantra .mean{margin:.4rem 0 0;font-size:.95rem;line-height:1.6}
+.roots{margin-top:.3rem;font-size:.86rem;color:var(--ink-2)}
+.roots summary{cursor:pointer;color:var(--gold);width:fit-content;padding-block:.2rem}
+.roots dl{display:grid;grid-template-columns:minmax(4.5rem,auto) 1fr;gap:.25rem .8rem;margin:.3rem 0 0}
+.roots dt{font:italic 500 1rem/1.5 var(--f-la);color:var(--indigo);overflow-wrap:anywhere}
+.roots dd{margin:0}
+.roots .rt{display:block;color:var(--ink-3);font-size:.82rem}
+.view{white-space:pre-line;margin:.6rem 0 0;font-size:.93rem;line-height:1.75;color:var(--ink-2);border-left:2px solid var(--gold);padding-left:.7rem}
 .play{border:1px solid var(--indigo);color:var(--indigo);background:transparent;border-radius:3px;padding:0 .6rem;font-size:.82rem;margin-left:.4rem}
 .play.on{border-color:var(--zhu);color:var(--zhu)}
 .textlink{display:inline-block;margin-top:.3rem;font-size:.88rem;color:var(--gold)}
