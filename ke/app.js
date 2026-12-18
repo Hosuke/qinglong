@@ -1,10 +1,36 @@
 // 功課：入門一問 → 本機解密 → 次第、行持、經文、記錄。零依賴。
 import { decrypt, normalizeAnswer } from './gate.js';
-import { iastToSiddham } from '../xue/js/vendor/siddham-core.js';
+import { iastToSiddham, syllabify } from '../xue/js/vendor/siddham-core.js';
 
 const view = document.getElementById('view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const sd = (iast) => iast.split(/\s+/).map((w) => iastToSiddham(w.replace(/[-'’]/g, '')) || w).join(' ');
+
+// 逐音對讀：梵字在上，標音正在其下；詞尾留距，複合詞界（連字號）微距
+function sylLine(iast) {
+  const words = [];
+  for (const raw of iast.trim().split(/\s+/)) {
+    const cells = []; words.push(cells);
+    const w = raw.normalize('NFC').toLowerCase();
+    const syl = syllabify(w);
+    const glyphs = syl?.map((x) => iastToSiddham(x));
+    if (!syl || glyphs.some((g) => !g)) { // 切分不得者，整詞一欄
+      cells.push({ sd: iastToSiddham(w.replace(/[-'’]/g, '')) || '', ia: raw });
+      continue;
+    }
+    const cuts = new Set(); let n = 0;
+    for (const part of w.split('-').slice(0, -1)) { n += part.replace(/['’ʼ`]/g, '').length; cuts.add(n); }
+    let at = 0;
+    syl.forEach((x, i) => {
+      at += x.length;
+      cells.push({ sd: glyphs[i], ia: (i === 0 && /^['’]/.test(w) ? '’' : '') + x, ce: i < syl.length - 1 && cuts.has(at) });
+    });
+  }
+  return `<div class="syl" role="img" aria-label="${esc(iast)}">${words.map((cells) => `<span class="w${cells.length <= 6 ? ' s' : ''}">${cells.map((c) => `<span class="sy${c.ce ? ' ce' : ''}"><span class="sd" lang="sa-Sidd">${esc(c.sd)}</span><span class="ia" lang="sa-Latn">${esc(c.ia)}</span></span>`).join('')}</span>`).join(' ')}</div>`;
+}
+
+// 觀想與偈頌：逐行；偈句（全形空格所分）不於句中折行
+const viewHtml = (v) => String(v).split('\n').map((line) => `<span class="ln">${line.includes('　')
+  ? line.split('　').filter(Boolean).map((x) => `<span class="ph">${esc(x)}</span>`).join('') : esc(line)}</span>`).join('');
 
 // 本機存取：失敗則退記憶體
 const mem = {};
@@ -54,9 +80,17 @@ const findProg = (id) => { for (const s of KE.stages) for (const p of s.programs
 
 function overview() {
   const order = KE.stages.map((s) => s.title).join(' → ');
+  // 未竟之堂（已勾或已計數而未記錄者），置頂以便續修
+  const open = [];
+  for (const s of KE.stages) for (const p of s.programs) for (const t of Object.keys(p.sessions)) {
+    const st = store.get(runKey(p.id, t), null);
+    const n = st?.checked?.length || 0;
+    if (n || Object.keys(st?.counts || {}).length) open.push({ p, t, n, real: p.steps.filter((x) => x.kind !== 'rubric').length });
+  }
   view.innerHTML = `
     <p class="eyebrow">四度加行</p><h1>${esc(KE.title)}</h1>
     <p class="order">修法之序：${esc(order)}。點時段即開始一堂。</p>
+    ${open.map((o) => `<a class="resume" href="#/run/${encodeURIComponent(o.p.id)}/${encodeURIComponent(o.t)}"><b>續修</b>${esc(o.p.title)} · ${esc(timeName(o.t))}<span>已勾 ${o.n} / ${o.real} 步</span></a>`).join('')}
     ${KE.stages.map((s) => {
       const done = s.programs.reduce((a, p) => a + progDone(p), 0);
       const total = num(s.total) || 1;
@@ -89,8 +123,7 @@ function mantraBlock(ref) {
   if (m.missing) return `<p class="missing">${esc(m.title || ref)}：${esc(m.missing)}</p>`;
   if (m.kind === 'mantra') {
     const iast = m.iast || '';
-    const inner = `${iast ? `<div class="sd" lang="sa-Sidd">${esc(sd(iast))}</div>
-      <div class="ia" lang="sa-Latn">${esc(iast)}</div>` : ''}${m.zh ? `<div class="zh">${esc(m.zh)}</div>` : ''}`;
+    const inner = `${iast ? sylLine(iast) : ''}${m.zh ? `<div class="zh">${esc(m.zh)}</div>` : ''}`;
     // 長咒（如尊勝）摺疊，免一堂之頁過長
     const long = iast.length > 200;
     return `<div class="mantra"><span class="mn">${esc(m.title || '')}</span>${m.audio ? `<button class="play" data-src="${esc(m.audio)}">▶ 聆</button>` : ''}
@@ -106,7 +139,7 @@ function counterBlock(key, targets, refs, state) {
     return `<div class="counter" data-k="${esc(k)}" data-n="${n}">
       <button class="big" type="button">一遍</button>
       <span class="num">${label}<span class="c">${num(c)}</span><small> / ${n}</small></span>
-      <button class="minor" data-d="-1" type="button">退一</button>${n >= 100 ? '<button class="minor" data-d="10" type="button">＋十</button>' : ''}</div>`;
+      <button class="minor" data-d="-1" type="button">退一</button>${n >= 100 ? '<button class="minor" data-d="10" type="button">加十</button>' : ''}</div>`;
   }).join('');
 }
 
@@ -129,7 +162,7 @@ function run(progId, time) {
     const refs = [...(s.ref || []), ...(s.m || [])];
     const body = [
       ...refs.map(mantraBlock),
-      s.view ? `<p class="view">${esc(s.view)}</p>` : '', // 觀想、偈頌，照底本
+      s.view ? `<p class="view">${viewHtml(s.view)}</p>` : '', // 觀想、偈頌，照底本
       // 無所指而有多數者為「擇一」（如禮拜 108 或 21 遍）
       s.n ? (refs.length || s.n.length === 1
         ? counterBlock(`${key}:${i}`, s.n, refs, state)
@@ -143,18 +176,28 @@ function run(progId, time) {
   const nDone = state.checked.length;
   view.innerHTML = `
     <div class="run-head"><p class="eyebrow">${esc(stage.title)} · ${esc(timeName(time))}</p>
-      <h1>${esc(p.title)}</h1><span class="progress">${nDone} / ${real} 步</span></div>
+      <h1>${esc(p.title)}</h1><span class="progress">${nDone} / ${real} 步</span>
+      <div class="bar"><i style="width:${real ? (nDone / real) * 100 : 0}%"></i></div></div>
     ${p.optional ? `<p class="optional">${esc(p.optional)}</p>` : ''}
+    ${p.about ? `<details class="about"><summary>底本與體例</summary><p>${esc(p.about)}</p></details>` : ''}
     <ol class="steps">${html}</ol>
     <div class="finish"><button type="button" id="finish">本堂圓滿　記錄</button>
-      ${nDone < real ? `<p class="warn">尚有 ${real - nDone} 步未勾；仍可記錄。</p>` : ''}
+      <p class="warn"${nDone < real ? '' : ' hidden'}>尚有 ${real - nDone} 步未勾；仍可記錄。</p>
       <button type="button" class="minor" id="reset" style="background:transparent;color:var(--ink-3);border:1px solid var(--rule)">清空本堂勾選</button></div>`;
 
   const save = () => store.set(key, state);
+  const progress = view.querySelector('.progress'), fill = view.querySelector('.run-head .bar i'), warn = view.querySelector('.finish .warn');
   view.querySelectorAll('.tick').forEach((b) => b.addEventListener('click', () => {
-    const i = Number(b.closest('.step').dataset.i);
-    state.checked = state.checked.includes(i) ? state.checked.filter((x) => x !== i) : [...state.checked, i];
-    save(); run(progId, time);
+    const li = b.closest('.step'), i = Number(li.dataset.i);
+    const on = !state.checked.includes(i);
+    state.checked = on ? [...state.checked, i] : state.checked.filter((x) => x !== i);
+    save();
+    // 就地更新：已展開之詞根、播放中之音檔皆不受擾；已勾之步收起其文
+    if (on) li.querySelector('.play.on')?.click();
+    li.classList.toggle('done', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? '✓' : '';
+    const n = state.checked.length;
+    progress.textContent = `${n} / ${real} 步`; fill.style.width = `${real ? (n / real) * 100 : 0}%`;
+    warn.hidden = n >= real; warn.textContent = `尚有 ${real - n} 步未勾；仍可記錄。`;
   }));
   view.querySelectorAll('.counter').forEach((el) => {
     const k = el.dataset.k, n = Number(el.dataset.n), out = el.querySelector('.c');
@@ -227,10 +270,26 @@ function notes() {
     <p class="lede">${esc(KE.source)}</p>`;
 }
 
+/* ── 行持時螢幕常亮（支援則用，否則無礙） ── */
+let lock = null;
+const inRun = () => location.hash.startsWith('#/run/');
+async function holdScreen() {
+  if (!('wakeLock' in navigator) || lock || !inRun() || document.visibilityState !== 'visible') return;
+  try {
+    const l = await navigator.wakeLock.request('screen');
+    l.addEventListener('release', () => { if (lock === l) lock = null; });
+    lock = l;
+    if (!inRun()) freeScreen();
+  } catch { /* 省電模式或未允，從略 */ }
+}
+function freeScreen() { const l = lock; lock = null; l?.release().catch(() => {}); }
+document.addEventListener('visibilitychange', holdScreen); // 切回前景，鎖已自釋，須再請
+
 function route() {
   player.pause();
   const [, page, a, b] = location.hash.split('/');
   document.querySelectorAll('.navlinks a').forEach((x) => x.toggleAttribute('aria-current', x.getAttribute('href') === `#/${page ?? ''}`));
+  if (page === 'run') holdScreen(); else freeScreen();
   if (page === 'run') run(decodeURIComponent(a || ''), decodeURIComponent(b || ''));
   else if (page === 'text') text(decodeURIComponent(a || ''));
   else if (page === 'log') logView();
